@@ -1,0 +1,1745 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#000011">
+<title>Particle Storm — Hand Controlled</title>
+<style>
+  /* ============================================================
+     RESET & BASE
+     ============================================================ */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --neon-blue:   #00d4ff;
+    --neon-purple: #b400ff;
+    --neon-cyan:   #00ffcc;
+    --neon-white:  #e8f4ff;
+    --dark-bg:     #000011;
+    --glass-bg:    rgba(0, 10, 30, 0.65);
+    --glass-border:rgba(0, 180, 255, 0.18);
+    --font-ui:     'Courier New', monospace;
+    --ui-radius:   12px;
+    --ui-blur:     16px;
+  }
+
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: var(--dark-bg);
+    font-family: var(--font-ui);
+    color: var(--neon-white);
+    -webkit-tap-highlight-color: transparent;
+    touch-action: none;
+  }
+
+  /* ============================================================
+     MAIN CANVAS LAYER
+     ============================================================ */
+  #particleCanvas {
+    position: fixed;
+    inset: 0;
+    width: 100%; height: 100%;
+    display: block;
+    cursor: crosshair;
+  }
+
+  /* Hidden video feed for MediaPipe */
+  #videoFeed {
+    position: fixed;
+    top: -9999px; left: -9999px;
+    width: 640px; height: 480px;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  /* ============================================================
+     GLASSMORPHISM UI PANEL
+     ============================================================ */
+  #uiPanel {
+    position: fixed;
+    top: 16px; right: 16px;
+    width: 200px;
+    background: var(--glass-bg);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--ui-radius);
+    backdrop-filter: blur(var(--ui-blur));
+    -webkit-backdrop-filter: blur(var(--ui-blur));
+    padding: 14px 14px 12px;
+    z-index: 100;
+    box-shadow: 0 0 30px rgba(0,180,255,0.08), inset 0 1px 0 rgba(255,255,255,0.06);
+    transition: opacity 0.3s;
+    user-select: none;
+  }
+
+  #uiPanel.hidden { opacity: 0; pointer-events: none; }
+
+  .panel-title {
+    font-size: 9px;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: var(--neon-blue);
+    margin-bottom: 12px;
+    opacity: 0.85;
+  }
+
+  /* Stats row */
+  .stats-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin-bottom: 12px;
+  }
+
+  .stat-box {
+    background: rgba(0, 180, 255, 0.06);
+    border: 1px solid rgba(0, 180, 255, 0.12);
+    border-radius: 8px;
+    padding: 6px 8px;
+    text-align: center;
+  }
+
+  .stat-value {
+    font-size: 16px;
+    font-weight: bold;
+    color: var(--neon-cyan);
+    line-height: 1;
+    text-shadow: 0 0 10px currentColor;
+  }
+
+  .stat-label {
+    font-size: 7px;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: rgba(200,220,255,0.5);
+    margin-top: 2px;
+  }
+
+  /* Sliders */
+  .control-group {
+    margin-bottom: 10px;
+  }
+
+  .control-label {
+    font-size: 8px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: rgba(180,210,255,0.6);
+    margin-bottom: 4px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .control-label span { color: var(--neon-cyan); font-size: 9px; }
+
+  input[type=range] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 3px;
+    background: rgba(0,180,255,0.15);
+    border-radius: 2px;
+    outline: none;
+    cursor: pointer;
+  }
+
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 13px; height: 13px;
+    border-radius: 50%;
+    background: var(--neon-blue);
+    box-shadow: 0 0 8px var(--neon-blue);
+    cursor: pointer;
+  }
+
+  input[type=range]::-moz-range-thumb {
+    width: 13px; height: 13px;
+    border-radius: 50%;
+    background: var(--neon-blue);
+    box-shadow: 0 0 8px var(--neon-blue);
+    border: none;
+    cursor: pointer;
+  }
+
+  /* Color theme buttons */
+  .theme-row {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 12px;
+  }
+
+  .theme-btn {
+    flex: 1;
+    height: 20px;
+    border-radius: 4px;
+    border: 1px solid rgba(255,255,255,0.1);
+    cursor: pointer;
+    transition: transform 0.1s, box-shadow 0.15s;
+    outline: none;
+  }
+
+  .theme-btn:hover { transform: scale(1.08); }
+  .theme-btn.active { border-color: white; box-shadow: 0 0 8px rgba(255,255,255,0.5); }
+  .theme-btn.t-cosmos { background: linear-gradient(135deg, #00d4ff, #b400ff); }
+  .theme-btn.t-inferno { background: linear-gradient(135deg, #ff6600, #ff0040); }
+  .theme-btn.t-nature { background: linear-gradient(135deg, #00ff88, #00ccff); }
+  .theme-btn.t-gold   { background: linear-gradient(135deg, #ffcc00, #ff8800); }
+
+  /* Action buttons */
+  .btn-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 5px;
+    margin-bottom: 8px;
+  }
+
+  .action-btn {
+    background: rgba(0,180,255,0.07);
+    border: 1px solid rgba(0,180,255,0.2);
+    border-radius: 7px;
+    color: rgba(180,220,255,0.8);
+    font-family: var(--font-ui);
+    font-size: 8px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    padding: 7px 4px;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+    outline: none;
+    text-align: center;
+  }
+
+  .action-btn:hover, .action-btn:active {
+    background: rgba(0,180,255,0.18);
+    border-color: var(--neon-blue);
+    color: var(--neon-blue);
+  }
+
+  .action-btn.active {
+    background: rgba(0,180,255,0.25);
+    border-color: var(--neon-cyan);
+    color: var(--neon-cyan);
+    box-shadow: 0 0 10px rgba(0,255,200,0.2);
+  }
+
+  .action-btn.danger {
+    border-color: rgba(255,50,100,0.3);
+    color: rgba(255,150,150,0.7);
+  }
+  .action-btn.danger:hover {
+    background: rgba(255,30,80,0.18);
+    border-color: #ff3366;
+    color: #ff3366;
+  }
+
+  /* Full-width camera button */
+  #cameraBtn {
+    width: 100%;
+    padding: 9px;
+    background: linear-gradient(135deg, rgba(0,180,255,0.12), rgba(150,0,255,0.12));
+    border: 1px solid rgba(100,150,255,0.3);
+    border-radius: 8px;
+    color: var(--neon-blue);
+    font-family: var(--font-ui);
+    font-size: 9px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    cursor: pointer;
+    margin-bottom: 5px;
+    transition: all 0.2s;
+    outline: none;
+  }
+
+  #cameraBtn:hover {
+    background: linear-gradient(135deg, rgba(0,180,255,0.25), rgba(150,0,255,0.25));
+    border-color: var(--neon-blue);
+    box-shadow: 0 0 15px rgba(0,180,255,0.2);
+  }
+
+  #cameraBtn.active {
+    background: linear-gradient(135deg, rgba(0,255,180,0.15), rgba(0,180,255,0.15));
+    border-color: var(--neon-cyan);
+    color: var(--neon-cyan);
+  }
+
+  /* ============================================================
+     GESTURE STATUS OVERLAY
+     ============================================================ */
+  #gestureStatus {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--glass-bg);
+    border: 1px solid var(--glass-border);
+    border-radius: 30px;
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    padding: 10px 22px;
+    font-size: 11px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: var(--neon-cyan);
+    text-shadow: 0 0 12px currentColor;
+    z-index: 100;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.3s;
+    white-space: nowrap;
+  }
+
+  #gestureStatus.visible { opacity: 1; }
+
+  /* ============================================================
+     HAND LANDMARK OVERLAY (canvas on top)
+     ============================================================ */
+  #landmarkCanvas {
+    position: fixed;
+    inset: 0;
+    width: 100%; height: 100%;
+    pointer-events: none;
+    z-index: 50;
+    opacity: 0.7;
+  }
+
+  /* ============================================================
+     LOADING / PERMISSION SCREEN
+     ============================================================ */
+  #loadScreen {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    background: radial-gradient(ellipse at 50% 50%, #000a1f 0%, #000008 70%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 30px;
+    transition: opacity 0.6s;
+  }
+
+  #loadScreen.fadeout { opacity: 0; pointer-events: none; }
+
+  .load-title {
+    font-size: clamp(24px, 6vw, 48px);
+    font-weight: bold;
+    letter-spacing: 6px;
+    text-transform: uppercase;
+    background: linear-gradient(135deg, var(--neon-blue), var(--neon-purple), var(--neon-cyan));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    margin-bottom: 12px;
+    text-shadow: none;
+  }
+
+  .load-sub {
+    font-size: 12px;
+    letter-spacing: 3px;
+    color: rgba(150,200,255,0.5);
+    text-transform: uppercase;
+    margin-bottom: 50px;
+  }
+
+  .load-orb {
+    width: 100px; height: 100px;
+    border-radius: 50%;
+    margin-bottom: 40px;
+    position: relative;
+    animation: orbPulse 2s ease-in-out infinite;
+    background: radial-gradient(circle, rgba(0,200,255,0.3) 0%, rgba(150,0,255,0.15) 50%, transparent 70%);
+    box-shadow: 0 0 40px rgba(0,180,255,0.3), 0 0 80px rgba(100,0,255,0.15);
+  }
+
+  .load-orb::after {
+    content: '';
+    position: absolute;
+    inset: 8px;
+    border-radius: 50%;
+    border: 1px solid rgba(0,200,255,0.4);
+    animation: orbSpin 3s linear infinite;
+  }
+
+  @keyframes orbPulse {
+    0%, 100% { transform: scale(1); box-shadow: 0 0 40px rgba(0,180,255,0.3); }
+    50% { transform: scale(1.08); box-shadow: 0 0 60px rgba(0,180,255,0.5); }
+  }
+
+  @keyframes orbSpin {
+    from { transform: rotate(0deg); }
+    to   { transform: rotate(360deg); }
+  }
+
+  .load-progress {
+    width: min(300px, 80vw);
+    height: 2px;
+    background: rgba(0,180,255,0.1);
+    border-radius: 1px;
+    margin-bottom: 16px;
+    overflow: hidden;
+  }
+
+  .load-bar {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, var(--neon-blue), var(--neon-cyan));
+    border-radius: 1px;
+    transition: width 0.3s ease;
+    box-shadow: 0 0 8px var(--neon-blue);
+  }
+
+  .load-status {
+    font-size: 9px;
+    letter-spacing: 2px;
+    color: rgba(100,150,200,0.6);
+    text-transform: uppercase;
+    min-height: 16px;
+  }
+
+  .load-instructions {
+    margin-top: 40px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-width: 280px;
+  }
+
+  .inst-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 10px;
+    letter-spacing: 1px;
+    color: rgba(180,220,255,0.5);
+    text-transform: uppercase;
+  }
+
+  .inst-icon {
+    font-size: 18px;
+    min-width: 28px;
+    text-align: center;
+    opacity: 0.7;
+  }
+
+  /* ============================================================
+     SPECIAL EFFECT OVERLAYS
+     ============================================================ */
+  #flashOverlay {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 90;
+    opacity: 0;
+    transition: opacity 0.1s;
+  }
+
+  #energyCharge {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 89;
+    opacity: 0;
+    background: radial-gradient(ellipse at center, rgba(180,0,255,0.12) 0%, transparent 70%);
+    transition: opacity 0.3s;
+  }
+
+  /* Mini toggle button (always visible) */
+  #panelToggle {
+    position: fixed;
+    top: 16px; right: 16px;
+    z-index: 200;
+    display: none;
+    width: 36px; height: 36px;
+    background: var(--glass-bg);
+    border: 1px solid var(--glass-border);
+    border-radius: 8px;
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 16px;
+    color: var(--neon-blue);
+    transition: all 0.2s;
+  }
+
+  /* ============================================================
+     RESPONSIVE
+     ============================================================ */
+  @media (max-width: 480px) {
+    #uiPanel { width: 180px; padding: 10px; top: 12px; right: 12px; }
+    .stat-value { font-size: 14px; }
+    .panel-title { font-size: 8px; }
+  }
+
+  @media (max-width: 360px) {
+    #uiPanel { display: none; }
+    #panelToggle { display: flex; }
+  }
+
+  /* ============================================================
+     SCREENSHOT FLASH
+     ============================================================ */
+  @keyframes screenshotFlash {
+    0%   { opacity: 0; }
+    15%  { opacity: 1; }
+    100% { opacity: 0; }
+  }
+</style>
+</head>
+<body>
+
+<!-- Hidden video element for camera feed -->
+<video id="videoFeed" playsinline muted autoplay></video>
+
+<!-- Main particle canvas -->
+<canvas id="particleCanvas"></canvas>
+
+<!-- Hand landmark overlay canvas -->
+<canvas id="landmarkCanvas"></canvas>
+
+<!-- Special effect overlays -->
+<div id="flashOverlay"></div>
+<div id="energyCharge"></div>
+
+<!-- Gesture status indicator -->
+<div id="gestureStatus">✦ MOVE YOUR HAND ✦</div>
+
+<!-- UI Control Panel -->
+<div id="uiPanel">
+  <div class="panel-title">⬡ Particle Storm</div>
+
+  <div class="stats-grid">
+    <div class="stat-box">
+      <div class="stat-value" id="fpsDisplay">60</div>
+      <div class="stat-label">FPS</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-value" id="countDisplay">0</div>
+      <div class="stat-label">Particles</div>
+    </div>
+  </div>
+
+  <div class="control-group">
+    <div class="control-label">Sensitivity <span id="sensVal">5</span></div>
+    <input type="range" id="sensitivitySlider" min="1" max="10" value="5">
+  </div>
+
+  <div class="control-group">
+    <div class="control-label">Force <span id="forceVal">6</span></div>
+    <input type="range" id="forceSlider" min="1" max="10" value="6">
+  </div>
+
+  <div class="control-group">
+    <div class="control-label">Theme</div>
+    <div class="theme-row">
+      <button class="theme-btn t-cosmos active" data-theme="cosmos" title="Cosmos"></button>
+      <button class="theme-btn t-inferno" data-theme="inferno" title="Inferno"></button>
+      <button class="theme-btn t-nature"  data-theme="nature"  title="Nature"></button>
+      <button class="theme-btn t-gold"    data-theme="gold"    title="Gold"></button>
+    </div>
+  </div>
+
+  <button id="cameraBtn">⟲ Enable Camera</button>
+
+  <div class="btn-grid">
+    <button class="action-btn" id="blackholeBtn">⚫ Black Hole</button>
+    <button class="action-btn" id="supernovaBtn">💥 Supernova</button>
+    <button class="action-btn" id="slowmoBtn">◌ Slow Mo</button>
+    <button class="action-btn" id="lightningBtn">⚡ Lightning</button>
+    <button class="action-btn" id="screenshotBtn">◎ Capture</button>
+    <button class="action-btn danger" id="resetBtn">↺ Reset</button>
+  </div>
+
+  <div class="control-group" style="margin-bottom:0">
+    <div class="control-label">Fullscreen</div>
+    <button class="action-btn" id="fullscreenBtn" style="width:100%; margin-top:4px">⛶ Fullscreen</button>
+  </div>
+</div>
+
+<!-- Mobile panel toggle -->
+<button id="panelToggle" title="Toggle panel">≡</button>
+
+<!-- Loading Screen -->
+<div id="loadScreen">
+  <div class="load-title">Particle Storm</div>
+  <div class="load-sub">Hand-Controlled Energy Simulation</div>
+  <div class="load-orb"></div>
+  <div class="load-progress"><div class="load-bar" id="loadBar"></div></div>
+  <div class="load-status" id="loadStatus">Initializing…</div>
+  <div class="load-instructions">
+    <div class="inst-row"><span class="inst-icon">☝</span><span>Index finger — attract particles</span></div>
+    <div class="inst-row"><span class="inst-icon">🤌</span><span>Pinch — gravity vortex</span></div>
+    <div class="inst-row"><span class="inst-icon">✋</span><span>Open palm — explosion burst</span></div>
+    <div class="inst-row"><span class="inst-icon">✊</span><span>Fist — compress into orb</span></div>
+    <div class="inst-row"><span class="inst-icon">⚡</span><span>Fast move — lightning trails</span></div>
+  </div>
+</div>
+
+<!-- MediaPipe via CDN -->
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+<script>
+/* ================================================================
+   PARTICLE STORM — Complete Implementation
+   Architecture:
+     ParticleSystem   — manages all particles
+     HandController   — wraps MediaPipe, detects gestures
+     Renderer         — Canvas2D with advanced compositing
+     UIController     — panel interactions
+     App              — top-level orchestrator
+   ================================================================ */
+
+'use strict';
+
+/* ----------------------------------------------------------------
+   UTILITY HELPERS
+   ---------------------------------------------------------------- */
+const lerp   = (a, b, t) => a + (b - a) * t;
+const clamp  = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
+const rnd    = (lo, hi) => lo + Math.random() * (hi - lo);
+const rndInt = (lo, hi) => Math.floor(rnd(lo, hi + 1));
+const TWO_PI = Math.PI * 2;
+
+function dist(ax, ay, bx, by) {
+  const dx = ax - bx, dy = ay - by;
+  return Math.sqrt(dx*dx + dy*dy);
+}
+
+/* ----------------------------------------------------------------
+   PERFORMANCE DETECTION
+   Measure device tier and pick particle count accordingly.
+   ---------------------------------------------------------------- */
+const DevicePerf = (() => {
+  const cores  = navigator.hardwareConcurrency || 2;
+  const mobile = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  // Heuristic tier
+  const tier = cores >= 8 && !mobile ? 'high'
+             : cores >= 4             ? 'mid'
+             :                          'low';
+  const maxParticles = tier === 'high' ? 12000
+                     : tier === 'mid'  ? 7000
+                     :                   4000;
+  return { tier, maxParticles, mobile };
+})();
+
+/* ================================================================
+   COLOR THEMES
+   ================================================================ */
+const THEMES = {
+  cosmos: {
+    base:  [[0, 180, 255], [150, 0, 255], [0, 220, 200], [200, 180, 255]],
+    glow:  'rgba(0,200,255,{a})',
+    bg:    '#000011',
+    name:  'COSMOS'
+  },
+  inferno: {
+    base:  [[255, 80, 0], [255, 0, 60], [255, 200, 0], [255, 130, 40]],
+    glow:  'rgba(255,100,0,{a})',
+    bg:    '#0d0000',
+    name:  'INFERNO'
+  },
+  nature: {
+    base:  [[0, 255, 120], [0, 200, 255], [100, 255, 80], [0, 255, 200]],
+    glow:  'rgba(0,255,150,{a})',
+    bg:    '#000d08',
+    name:  'NATURE'
+  },
+  gold: {
+    base:  [[255, 200, 0], [255, 140, 0], [255, 255, 150], [255, 180, 50]],
+    glow:  'rgba(255,200,0,{a})',
+    bg:    '#0d0800',
+    name:  'GOLD'
+  }
+};
+
+/* ================================================================
+   PARTICLE CLASS
+   ================================================================ */
+class Particle {
+  constructor(canvasW, canvasH, theme) {
+    this.reset(canvasW, canvasH, theme);
+  }
+
+  reset(W, H, theme) {
+    // Spawn position: random or from edges
+    const edge = Math.random() < 0.4;
+    if (edge) {
+      const side = rndInt(0, 3);
+      this.x = side === 0 ? 0 : side === 1 ? W : rnd(0, W);
+      this.y = side === 2 ? 0 : side === 3 ? H : rnd(0, H);
+    } else {
+      this.x = rnd(0, W);
+      this.y = rnd(0, H);
+    }
+
+    // Velocity
+    const angle = rnd(0, TWO_PI);
+    const speed = rnd(0.2, 1.5);
+    this.vx = Math.cos(angle) * speed;
+    this.vy = Math.sin(angle) * speed;
+
+    // Physics state
+    this.ax = 0; this.ay = 0;   // acceleration
+    this.life = rnd(0.6, 1.0);  // current life fraction
+    this.decay = rnd(0.001, 0.004);
+    this.size = rnd(0.8, 3.5);
+    this.baseSize = this.size;
+    this.mass = this.size * 0.5;
+
+    // Trail
+    this.trail = [];
+    this.maxTrail = rndInt(4, 12);
+
+    // Color
+    const col = theme.base[rndInt(0, theme.base.length - 1)];
+    this.r = col[0] + rndInt(-20, 20);
+    this.g = col[1] + rndInt(-20, 20);
+    this.b = col[2] + rndInt(-20, 20);
+
+    // State flags
+    this.attracted  = false;
+    this.turbOffset = rnd(0, 1000);
+  }
+
+  update(W, H, handState, t, slomo) {
+    const dtScale = slomo ? 0.22 : 1.0;
+
+    // Save trail
+    this.trail.push({ x: this.x, y: this.y, life: this.life });
+    if (this.trail.length > this.maxTrail) this.trail.shift();
+
+    // Base turbulence (Perlin-like approximation using sin sums)
+    const noiseX = Math.sin(this.turbOffset + t * 0.0008 + this.y * 0.007) * 0.12;
+    const noiseY = Math.cos(this.turbOffset * 1.3 + t * 0.0007 + this.x * 0.007) * 0.12;
+
+    this.ax = noiseX;
+    this.ay = noiseY + 0.015; // tiny gravity
+
+    this.attracted = false;
+
+    if (handState.active) {
+      const hx = handState.x * W;
+      const hy = handState.y * H;
+      const dx = hx - this.x;
+      const dy = hy - this.y;
+      const d  = Math.sqrt(dx*dx + dy*dy);
+      const minD = 1;
+      const safeDist = Math.max(d, minD);
+
+      const gesture = handState.gesture;
+
+      // ── INDEX FINGER ATTRACT ──────────────────────────────
+      if (gesture === 'point') {
+        const radius = 220 * handState.sensitivity;
+        if (d < radius) {
+          const strength = (1 - d / radius) * 0.4 * handState.force;
+          this.ax += (dx / safeDist) * strength;
+          this.ay += (dy / safeDist) * strength;
+          this.attracted = true;
+        }
+      }
+
+      // ── PINCH → GRAVITY VORTEX ────────────────────────────
+      else if (gesture === 'pinch' || gesture === 'charging') {
+        const vortexR = 280 * handState.sensitivity;
+        if (d < vortexR) {
+          const pull = (1 - d / vortexR) * 0.55 * handState.force
+                     * (gesture === 'charging' ? 1 + handState.chargeLevel * 2 : 1);
+          // Inward pull
+          this.ax += (dx / safeDist) * pull;
+          this.ay += (dy / safeDist) * pull;
+          // Tangential swirl
+          this.ax += (-dy / safeDist) * pull * 0.45;
+          this.ay +=  (dx / safeDist) * pull * 0.45;
+          this.attracted = true;
+        }
+      }
+
+      // ── OPEN PALM → EXPLOSIVE REPULSION ──────────────────
+      else if (gesture === 'palm') {
+        const repR = 300 * handState.sensitivity;
+        if (d < repR) {
+          const push = (1 - d / repR) * 1.2 * handState.force;
+          this.ax -= (dx / safeDist) * push;
+          this.ay -= (dy / safeDist) * push;
+          this.life = Math.min(1, this.life + 0.005);
+        }
+      }
+
+      // ── FIST → COMPRESSION ───────────────────────────────
+      else if (gesture === 'fist') {
+        const compR = 200 * handState.sensitivity;
+        if (d < compR) {
+          const cPull = (1 - d / compR) * 0.8 * handState.force;
+          this.ax += (dx / safeDist) * cPull;
+          this.ay += (dy / safeDist) * cPull;
+          this.size = this.baseSize * (1 + (1 - d / compR) * 1.5);
+          this.attracted = true;
+        } else {
+          this.size = this.baseSize;
+        }
+      }
+
+      // ── FAST HAND MOVEMENT → TRAIL BURST ─────────────────
+      const vel = handState.velocity;
+      if (vel > 0.015) {
+        const trailR = 350;
+        if (d < trailR) {
+          const drag = (vel - 0.015) * 25 * handState.force;
+          this.ax += handState.vx * drag * (1 - d / trailR);
+          this.ay += handState.vy * drag * (1 - d / trailR);
+        }
+      }
+
+      // ── BLACK HOLE MODE ───────────────────────────────────
+      if (handState.blackhole) {
+        const bhr = 500;
+        const bhPull = (1 - clamp(d / bhr, 0, 1)) * 1.5;
+        this.ax += (dx / safeDist) * bhPull;
+        this.ay += (dy / safeDist) * bhPull;
+        if (d < 20) { this.life = 0; }
+      }
+    }
+
+    // Apply acceleration → velocity → position
+    this.vx = (this.vx + this.ax) * 0.97;
+    this.vy = (this.vy + this.ay) * 0.97;
+
+    this.x += this.vx * dtScale;
+    this.y += this.vy * dtScale;
+
+    // Life decay
+    this.life -= this.decay * dtScale;
+
+    // Wrap / kill
+    if (this.life <= 0 ||
+        this.x < -50 || this.x > W + 50 ||
+        this.y < -50 || this.y > H + 50) {
+      return false; // signal reset
+    }
+    return true;
+  }
+}
+
+/* ================================================================
+   PARTICLE SYSTEM
+   ================================================================ */
+class ParticleSystem {
+  constructor() {
+    this.particles = [];
+    this.theme = THEMES.cosmos;
+    this.maxCount = DevicePerf.maxParticles;
+    this.W = 0; this.H = 0;
+  }
+
+  resize(W, H) { this.W = W; this.H = H; }
+
+  setTheme(name) {
+    this.theme = THEMES[name] || THEMES.cosmos;
+  }
+
+  spawn(count) {
+    for (let i = 0; i < count; i++) {
+      if (this.particles.length < this.maxCount) {
+        this.particles.push(new Particle(this.W, this.H, this.theme));
+      }
+    }
+  }
+
+  burst(x, y, count, speedMult = 1) {
+    for (let i = 0; i < count; i++) {
+      if (this.particles.length < this.maxCount) {
+        const p = new Particle(this.W, this.H, this.theme);
+        p.x = x; p.y = y;
+        const angle = rnd(0, TWO_PI);
+        const speed = rnd(2, 8) * speedMult;
+        p.vx = Math.cos(angle) * speed;
+        p.vy = Math.sin(angle) * speed;
+        p.life = 1.0;
+        p.size = rnd(1, 4);
+        this.particles.push(p);
+      }
+    }
+  }
+
+  update(handState, t, slomo) {
+    const { W, H } = this;
+    let alive = 0;
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const alive_flag = this.particles[i].update(W, H, handState, t, slomo);
+      if (!alive_flag) {
+        // Recycle
+        this.particles[i].reset(W, H, this.theme);
+      } else {
+        alive++;
+      }
+    }
+    // Maintain target count
+    const target = this.maxCount;
+    if (this.particles.length < target) {
+      this.spawn(Math.min(30, target - this.particles.length));
+    }
+    return this.particles.length;
+  }
+}
+
+/* ================================================================
+   LIGHTNING SYSTEM
+   ================================================================ */
+class Lightning {
+  constructor() {
+    this.bolts = [];
+    this.enabled = false;
+    this.timer = 0;
+  }
+
+  update(particles, W, H) {
+    if (!this.enabled) { this.bolts = []; return; }
+    this.timer++;
+    if (this.timer % 8 === 0 && particles.length > 10) {
+      // Pick 2 random "close" particles and arc between them
+      const a = particles[rndInt(0, Math.min(particles.length - 1, 500))];
+      const b = particles[rndInt(0, Math.min(particles.length - 1, 500))];
+      if (dist(a.x, a.y, b.x, b.y) < 180) {
+        this.bolts.push({
+          ax: a.x, ay: a.y, bx: b.x, by: b.y,
+          life: 1.0,
+          r: a.r, g: a.g, b: a.b
+        });
+      }
+    }
+    this.bolts = this.bolts.filter(bolt => {
+      bolt.life -= 0.12;
+      return bolt.life > 0;
+    });
+  }
+
+  draw(ctx) {
+    if (!this.enabled || this.bolts.length === 0) return;
+    for (const bolt of this.bolts) {
+      this._drawBolt(ctx, bolt.ax, bolt.ay, bolt.bx, bolt.by,
+                     `rgba(${bolt.r},${bolt.g},${bolt.b},${bolt.life})`);
+    }
+  }
+
+  _drawBolt(ctx, x1, y1, x2, y2, color) {
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1;
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 8;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    // Jagged path
+    const steps = 6;
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps;
+      const mx = lerp(x1, x2, t) + rnd(-15, 15);
+      const my = lerp(y1, y2, t) + rnd(-15, 15);
+      ctx.lineTo(mx, my);
+    }
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+/* ================================================================
+   RENDERER
+   ================================================================ */
+class Renderer {
+  constructor(canvas, landmarkCanvas) {
+    this.canvas    = canvas;
+    this.lCanvas   = landmarkCanvas;
+    this.ctx       = canvas.getContext('2d', { alpha: false });
+    this.lCtx      = landmarkCanvas.getContext('2d', { alpha: true });
+    this.theme     = THEMES.cosmos;
+    this.W = 0; this.H = 0;
+  }
+
+  resize(W, H) {
+    this.W = W; this.H = H;
+    this.canvas.width  = W; this.canvas.height  = H;
+    this.lCanvas.width = W; this.lCanvas.height = H;
+    // Pre-build gradient
+    this._buildBg();
+  }
+
+  setTheme(theme) {
+    this.theme = theme;
+    this._buildBg();
+  }
+
+  _buildBg() {
+    const { ctx, W, H, theme } = this;
+    this._bgGrad = ctx.createRadialGradient(W*0.5, H*0.5, 0, W*0.5, H*0.5, Math.max(W,H)*0.75);
+    // Parse theme bg (hex)
+    const hex = theme.bg.replace('#','');
+    const r = parseInt(hex.substr(0,2),16);
+    const g = parseInt(hex.substr(2,2),16);
+    const b = parseInt(hex.substr(4,2),16);
+    this._bgGrad.addColorStop(0,  `rgba(${r+8},${g+8},${b+8},1)`);
+    this._bgGrad.addColorStop(1,  `rgba(${r},${g},${b},1)`);
+  }
+
+  clear(motionBlur) {
+    const { ctx, W, H } = this;
+    // Semi-transparent fill for motion trail/blur
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = motionBlur ? 0.18 : 0.30;
+    ctx.fillStyle = this._bgGrad;
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = 1;
+  }
+
+  drawParticles(particles, lightning) {
+    const { ctx } = this;
+    ctx.globalCompositeOperation = 'lighter';
+
+    for (const p of particles) {
+      const alpha = p.life;
+      if (alpha <= 0) continue;
+
+      // Draw trail
+      if (p.trail.length > 1) {
+        for (let i = 1; i < p.trail.length; i++) {
+          const t0 = p.trail[i-1];
+          const t1 = p.trail[i];
+          const ta = (i / p.trail.length) * alpha * 0.4;
+          ctx.strokeStyle = `rgba(${p.r},${p.g},${p.b},${ta})`;
+          ctx.lineWidth = p.size * (i / p.trail.length) * 0.6;
+          ctx.shadowBlur = 0;
+          ctx.beginPath();
+          ctx.moveTo(t0.x, t0.y);
+          ctx.lineTo(t1.x, t1.y);
+          ctx.stroke();
+        }
+      }
+
+      // Glow layer (large, soft)
+      const glowR = p.size * (p.attracted ? 5 : 3);
+      ctx.shadowBlur = 0;
+      const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, glowR);
+      grad.addColorStop(0,   `rgba(${p.r},${p.g},${p.b},${alpha * 0.55})`);
+      grad.addColorStop(0.5, `rgba(${p.r},${p.g},${p.b},${alpha * 0.1})`);
+      grad.addColorStop(1,   `rgba(${p.r},${p.g},${p.b},0)`);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, glowR, 0, TWO_PI);
+      ctx.fill();
+
+      // Core dot
+      ctx.fillStyle = `rgba(${Math.min(255,p.r+80)},${Math.min(255,p.g+80)},${Math.min(255,p.b+80)},${alpha})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size * 0.5, 0, TWO_PI);
+      ctx.fill();
+    }
+
+    // Lightning
+    lightning.draw(ctx);
+
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  drawHandOverlay(handState) {
+    const { lCtx: ctx, W, H } = this;
+    ctx.clearRect(0, 0, W, H);
+    if (!handState.active || !handState.landmarks) return;
+
+    const lm = handState.landmarks;
+
+    // Draw finger connections
+    const connections = [
+      [0,1],[1,2],[2,3],[3,4],   // thumb
+      [0,5],[5,6],[6,7],[7,8],   // index
+      [5,9],[9,10],[10,11],[11,12],
+      [9,13],[13,14],[14,15],[15,16],
+      [13,17],[17,18],[18,19],[19,20],
+      [0,17],[5,9],[9,13],[13,17]
+    ];
+
+    ctx.strokeStyle = 'rgba(0,200,255,0.35)';
+    ctx.lineWidth = 1.2;
+    for (const [a,b] of connections) {
+      const la = lm[a], lb = lm[b];
+      if (!la || !lb) continue;
+      ctx.beginPath();
+      ctx.moveTo(la.x * W, la.y * H);
+      ctx.lineTo(lb.x * W, lb.y * H);
+      ctx.stroke();
+    }
+
+    // Draw joints
+    for (let i = 0; i < lm.length; i++) {
+      const l = lm[i];
+      const isTip = [4,8,12,16,20].includes(i);
+      const r  = isTip ? 5 : 3;
+      const col = isTip ? 'rgba(0,255,220,0.9)' : 'rgba(0,180,255,0.5)';
+      ctx.fillStyle = col;
+      ctx.shadowColor = col;
+      ctx.shadowBlur = isTip ? 10 : 5;
+      ctx.beginPath();
+      ctx.arc(l.x * W, l.y * H, r, 0, TWO_PI);
+      ctx.fill();
+    }
+
+    // Highlight gesture point (index tip)
+    const tip = lm[8];
+    if (tip) {
+      const tx = tip.x * W, ty = tip.y * H;
+      const glow = ctx.createRadialGradient(tx, ty, 0, tx, ty, 30);
+      glow.addColorStop(0, 'rgba(0,255,200,0.6)');
+      glow.addColorStop(1, 'rgba(0,255,200,0)');
+      ctx.fillStyle = glow;
+      ctx.shadowBlur = 0;
+      ctx.beginPath();
+      ctx.arc(tx, ty, 30, 0, TWO_PI);
+      ctx.fill();
+
+      // Crosshair
+      ctx.strokeStyle = 'rgba(0,255,200,0.7)';
+      ctx.lineWidth = 1;
+      ctx.shadowBlur = 0;
+      ctx.beginPath();
+      ctx.moveTo(tx - 14, ty); ctx.lineTo(tx + 14, ty);
+      ctx.moveTo(tx, ty - 14); ctx.lineTo(tx, ty + 14);
+      ctx.stroke();
+    }
+
+    // Pinch charge ring
+    if (handState.gesture === 'charging' && handState.chargeLevel > 0) {
+      const cx = handState.x * W, cy = handState.y * H;
+      const ring = ctx.createRadialGradient(cx, cy, 0, cx, cy, 60 * handState.chargeLevel);
+      ring.addColorStop(0, `rgba(200,0,255,${handState.chargeLevel * 0.4})`);
+      ring.addColorStop(1, 'rgba(200,0,255,0)');
+      ctx.fillStyle = ring;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 60 * handState.chargeLevel, 0, TWO_PI);
+      ctx.fill();
+    }
+
+    ctx.shadowBlur = 0;
+  }
+}
+
+/* ================================================================
+   HAND CONTROLLER (MediaPipe Hands)
+   ================================================================ */
+class HandController {
+  constructor() {
+    this.state = {
+      active:      false,
+      x: 0.5, y: 0.5,
+      vx: 0,  vy: 0,
+      velocity:    0,
+      gesture:     'none',
+      landmarks:   null,
+      sensitivity: 1.0,
+      force:       1.0,
+      chargeLevel: 0,
+      blackhole:   false
+    };
+
+    this._prevX = 0.5; this._prevY = 0.5;
+    this._smoothX = 0.5; this._smoothY = 0.5;
+    this._pinchTimer = 0;
+    this._gestureLabel = '';
+    this._hands = null;
+    this._camera = null;
+    this._cameraActive = false;
+    this._onGestureChange = null;
+  }
+
+  async init(videoEl) {
+    this._videoEl = videoEl;
+
+    // Try to load MediaPipe
+    try {
+      await this._setupMediaPipe();
+    } catch(e) {
+      console.warn('MediaPipe init failed, using mouse/touch fallback', e);
+      this._setupFallback();
+    }
+  }
+
+  async _setupMediaPipe() {
+    if (typeof Hands === 'undefined') throw new Error('MediaPipe not loaded');
+
+    this._hands = new Hands({
+      locateFile: file =>
+        `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+    });
+
+    this._hands.setOptions({
+      maxNumHands:      1,
+      modelComplexity:  DevicePerf.tier === 'low' ? 0 : 1,
+      minDetectionConfidence: 0.75,
+      minTrackingConfidence:  0.65
+    });
+
+    this._hands.onResults(results => this._onResults(results));
+  }
+
+  async enableCamera() {
+    if (this._cameraActive) return true;
+    try {
+      if (!this._hands) throw new Error('No hands model');
+
+      if (typeof Camera !== 'undefined') {
+        // Use MediaPipe Camera utility
+        this._camera = new Camera(this._videoEl, {
+          onFrame: async () => {
+            if (this._hands) await this._hands.send({ image: this._videoEl });
+          },
+          width: 640, height: 480
+        });
+        await this._camera.start();
+      } else {
+        // Fallback: direct getUserMedia
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }
+        });
+        this._videoEl.srcObject = stream;
+        await this._videoEl.play();
+        this._processLoop();
+      }
+
+      this._cameraActive = true;
+      return true;
+    } catch (e) {
+      console.warn('Camera failed:', e);
+      this._setupFallback();
+      return false;
+    }
+  }
+
+  _processLoop() {
+    const loop = async () => {
+      if (!this._cameraActive) return;
+      if (this._hands && this._videoEl.readyState >= 2) {
+        await this._hands.send({ image: this._videoEl });
+      }
+      requestAnimationFrame(loop);
+    };
+    loop();
+  }
+
+  _setupFallback() {
+    // Mouse / touch fallback when camera not available
+    const update = (x, y) => {
+      const nx = x / window.innerWidth;
+      const ny = y / window.innerHeight;
+      this.state.active = true;
+      this._smoothX = lerp(this._smoothX, nx, 0.15);
+      this._smoothY = lerp(this._smoothY, ny, 0.15);
+      const dvx = this._smoothX - this._prevX;
+      const dvy = this._smoothY - this._prevY;
+      this.state.vx = dvx;
+      this.state.vy = dvy;
+      this.state.velocity = Math.sqrt(dvx*dvx + dvy*dvy);
+      this.state.x = this._smoothX;
+      this.state.y = this._smoothY;
+      this._prevX = this._smoothX;
+      this._prevY = this._smoothY;
+      this.state.gesture = 'point';
+      this.state.landmarks = null;
+    };
+
+    window.addEventListener('mousemove', e => update(e.clientX, e.clientY), { passive: true });
+    window.addEventListener('touchmove', e => {
+      const t = e.touches[0];
+      update(t.clientX, t.clientY);
+    }, { passive: true });
+
+    this._cameraActive = false;
+    this.state.active = true;
+    this.state.gesture = 'point';
+    if (this._onGestureChange) this._onGestureChange('MOUSE MODE');
+  }
+
+  _onResults(results) {
+    if (!results.multiHandLandmarks || results.multiHandLandmarks.length === 0) {
+      this.state.active = false;
+      this.state.landmarks = null;
+      return;
+    }
+
+    const lm = results.multiHandLandmarks[0];
+    this.state.active = true;
+    this.state.landmarks = lm;
+
+    // MediaPipe mirrors x; un-mirror it for natural feel
+    const rawX = 1 - lm[8].x;
+    const rawY = lm[8].y;
+
+    // Smooth position
+    this._smoothX = lerp(this._smoothX, rawX, 0.25);
+    this._smoothY = lerp(this._smoothY, rawY, 0.25);
+
+    const dvx = this._smoothX - this._prevX;
+    const dvy = this._smoothY - this._prevY;
+    this.state.vx = dvx;
+    this.state.vy = dvy;
+    this.state.velocity = Math.sqrt(dvx*dvx + dvy*dvy);
+    this.state.x = this._smoothX;
+    this.state.y = this._smoothY;
+    this._prevX = this._smoothX;
+    this._prevY = this._smoothY;
+
+    // --- Mirror landmarks for display ---
+    const mirroredLM = lm.map(l => ({ ...l, x: 1 - l.x }));
+    this.state.landmarks = mirroredLM;
+
+    // Detect gesture
+    const gesture = this._detectGesture(lm);
+    if (gesture !== this.state.gesture) {
+      this.state.gesture = gesture;
+      if (this._onGestureChange) this._onGestureChange(this._gestureLabel);
+    }
+
+    // Charge level for pinch hold
+    if (gesture === 'pinch') {
+      this._pinchTimer = Math.min(this._pinchTimer + 1, 90);
+      if (this._pinchTimer > 15) {
+        this.state.gesture   = 'charging';
+        this.state.chargeLevel = (this._pinchTimer - 15) / 75;
+        if (this._onGestureChange) this._onGestureChange('⚡ CHARGING VORTEX');
+      }
+    } else {
+      if (this._pinchTimer > 15 && gesture !== 'pinch') {
+        // Release burst
+        this._onChargeRelease && this._onChargeRelease(this.state.chargeLevel);
+      }
+      this._pinchTimer = 0;
+      this.state.chargeLevel = 0;
+    }
+  }
+
+  _detectGesture(lm) {
+    // Extract key landmarks
+    const wrist   = lm[0];
+    const thumbTip = lm[4], indexTip = lm[8];
+    const middleTip = lm[12], ringTip = lm[16], pinkyTip = lm[20];
+    const indexMCP = lm[5], middleMCP = lm[9];
+    const indexPIP = lm[6], middlePIP = lm[10];
+    const ringPIP = lm[14], pinkyPIP = lm[18];
+
+    // Finger extension checks
+    const indexExt  = indexTip.y  < indexPIP.y  - 0.02;
+    const middleExt = middleTip.y < middlePIP.y - 0.02;
+    const ringExt   = ringTip.y   < ringPIP.y   - 0.02;
+    const pinkyExt  = pinkyTip.y  < pinkyPIP.y  - 0.02;
+
+    // Thumb distance to index tip (pinch detection)
+    const pinchDist = dist(thumbTip.x, thumbTip.y, indexTip.x, indexTip.y);
+    const isPinch   = pinchDist < 0.07;
+
+    const extCount = [indexExt, middleExt, ringExt, pinkyExt].filter(Boolean).length;
+
+    if (isPinch && extCount <= 2) {
+      this._gestureLabel = '🌀 GRAVITY VORTEX';
+      return 'pinch';
+    }
+    if (extCount === 0) {
+      this._gestureLabel = '✊ COMPRESSION ORB';
+      return 'fist';
+    }
+    if (extCount >= 4) {
+      this._gestureLabel = '✋ SHOCKWAVE BURST';
+      return 'palm';
+    }
+    if (indexExt && !middleExt && !ringExt && !pinkyExt) {
+      this._gestureLabel = '☝ ATTRACT STREAM';
+      return 'point';
+    }
+
+    this._gestureLabel = '⟡ FREE FLOW';
+    return 'flow';
+  }
+
+  stopCamera() {
+    if (this._camera) { this._camera.stop(); }
+    if (this._videoEl && this._videoEl.srcObject) {
+      this._videoEl.srcObject.getTracks().forEach(t => t.stop());
+      this._videoEl.srcObject = null;
+    }
+    this._cameraActive = false;
+    this.state.active = false;
+  }
+}
+
+/* ================================================================
+   APP — MAIN ORCHESTRATOR
+   ================================================================ */
+class App {
+  constructor() {
+    // DOM refs
+    this.canvas        = document.getElementById('particleCanvas');
+    this.lCanvas       = document.getElementById('landmarkCanvas');
+    this.video         = document.getElementById('videoFeed');
+    this.loadScreen    = document.getElementById('loadScreen');
+    this.loadBar       = document.getElementById('loadBar');
+    this.loadStatus    = document.getElementById('loadStatus');
+    this.gestureEl     = document.getElementById('gestureStatus');
+    this.fpsDisplay    = document.getElementById('fpsDisplay');
+    this.countDisplay  = document.getElementById('countDisplay');
+    this.cameraBtn     = document.getElementById('cameraBtn');
+    this.flashEl       = document.getElementById('flashOverlay');
+    this.energyEl      = document.getElementById('energyCharge');
+    this.sensitivityEl = document.getElementById('sensitivitySlider');
+    this.forceEl       = document.getElementById('forceSlider');
+
+    // Sub-systems
+    this.particles  = new ParticleSystem();
+    this.renderer   = new Renderer(this.canvas, this.lCanvas);
+    this.hand       = new HandController();
+    this.lightning  = new Lightning();
+
+    // State
+    this.running   = true;
+    this.slomo     = false;
+    this.currentTheme = 'cosmos';
+    this._t        = 0;
+    this._fps      = 60;
+    this._frames   = 0;
+    this._fpsTimer = 0;
+    this._lastTime = performance.now();
+    this._gestureTimer = 0;
+    this._cameraOn  = false;
+    this._supernova = false;
+    this._loadDone  = false;
+  }
+
+  async start() {
+    this._setLoadStatus('Detecting device performance…', 10);
+    await this._delay(200);
+
+    this._setLoadStatus('Building particle system…', 25);
+    this._resize();
+    this.particles.spawn(this.particles.maxCount);
+    await this._delay(300);
+
+    this._setLoadStatus('Loading hand tracking model…', 45);
+    await this.hand.init(this.video);
+    await this._delay(200);
+
+    this._setLoadStatus('Calibrating renderer…', 70);
+    this.renderer.setTheme(THEMES[this.currentTheme]);
+    await this._delay(200);
+
+    this._setLoadStatus('Connecting event listeners…', 85);
+    this._bindEvents();
+    await this._delay(200);
+
+    this._setLoadStatus('Ready — tap Enable Camera to begin', 100);
+    await this._delay(600);
+
+    // Launch!
+    this.loadScreen.classList.add('fadeout');
+    setTimeout(() => { this.loadScreen.style.display = 'none'; }, 700);
+    this._loadDone = true;
+    this._loop();
+  }
+
+  _setLoadStatus(msg, pct) {
+    this.loadStatus.textContent = msg;
+    this.loadBar.style.width = pct + '%';
+  }
+
+  _delay(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+  _resize() {
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    this.particles.resize(W, H);
+    this.renderer.resize(W, H);
+  }
+
+  /* ── MAIN LOOP ─────────────────────────────────────────────── */
+  _loop() {
+    if (!this.running) return;
+    requestAnimationFrame(t => this._tick(t));
+  }
+
+  _tick(now) {
+    const dt = Math.min(now - this._lastTime, 50); // cap at 50ms
+    this._lastTime = now;
+    this._t += dt;
+
+    // FPS tracking
+    this._frames++;
+    this._fpsTimer += dt;
+    if (this._fpsTimer >= 500) {
+      this._fps = Math.round((this._frames * 1000) / this._fpsTimer);
+      this.fpsDisplay.textContent = this._fps;
+      this._frames = 0;
+      this._fpsTimer = 0;
+    }
+
+    // Sync hand state props
+    const hs = this.hand.state;
+    hs.sensitivity = parseFloat(this.sensitivityEl.value) / 5;
+    hs.force       = parseFloat(this.forceEl.value) / 5;
+    hs.blackhole   = document.getElementById('blackholeBtn').classList.contains('active');
+
+    // Update systems
+    const count = this.particles.update(hs, this._t, this.slomo);
+    this.countDisplay.textContent = count > 999 ? Math.round(count/1000)+'k' : count;
+    this.lightning.update(this.particles.particles, this.canvas.width, this.canvas.height);
+
+    // Render
+    this.renderer.clear(true);
+    this.renderer.drawParticles(this.particles.particles, this.lightning);
+    this.renderer.drawHandOverlay(hs);
+
+    // Charge energy overlay
+    if (hs.gesture === 'charging') {
+      this.energyEl.style.opacity = hs.chargeLevel * 0.8;
+      this.energyEl.style.display = 'block';
+    } else {
+      this.energyEl.style.opacity = 0;
+    }
+
+    // Gesture status display
+    if (this._gestureTimer > 0) this._gestureTimer--;
+    if (hs.active && this.hand._gestureLabel) {
+      this.gestureEl.textContent = this.hand._gestureLabel;
+      if (!this.gestureEl.classList.contains('visible')) {
+        this.gestureEl.classList.add('visible');
+      }
+    } else if (!hs.active) {
+      this.gestureEl.classList.remove('visible');
+    }
+
+    // Adaptive FPS: drop non-critical work on low FPS
+    if (this._fps < 28 && this.particles.maxCount > 2000) {
+      this.particles.maxCount = Math.max(2000, this.particles.maxCount - 200);
+    } else if (this._fps > 55 && this.particles.maxCount < DevicePerf.maxParticles) {
+      this.particles.maxCount = Math.min(DevicePerf.maxParticles, this.particles.maxCount + 100);
+    }
+
+    this._loop();
+  }
+
+  /* ── EVENTS ────────────────────────────────────────────────── */
+  _bindEvents() {
+    // Resize
+    window.addEventListener('resize', () => this._resize(), { passive: true });
+
+    // Camera button
+    this.cameraBtn.addEventListener('click', () => this._toggleCamera());
+
+    // Theme buttons
+    document.querySelectorAll('.theme-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.theme-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        const t = btn.dataset.theme;
+        this.currentTheme = t;
+        this.particles.setTheme(t);
+        this.renderer.setTheme(THEMES[t]);
+      });
+    });
+
+    // Sliders
+    this.sensitivityEl.addEventListener('input', e => {
+      document.getElementById('sensVal').textContent = e.target.value;
+    });
+    this.forceEl.addEventListener('input', e => {
+      document.getElementById('forceVal').textContent = e.target.value;
+    });
+
+    // Black hole toggle
+    document.getElementById('blackholeBtn').addEventListener('click', e => {
+      e.target.classList.toggle('active');
+      const on = e.target.classList.contains('active');
+      this._showGesture(on ? '⚫ BLACK HOLE ACTIVE' : '');
+    });
+
+    // Supernova
+    document.getElementById('supernovaBtn').addEventListener('click', () => {
+      this._triggerSupernova();
+    });
+
+    // Slow mo
+    document.getElementById('slowmoBtn').addEventListener('click', e => {
+      this.slomo = !this.slomo;
+      e.target.classList.toggle('active', this.slomo);
+      this._showGesture(this.slomo ? '◌ SLOW MOTION' : '');
+    });
+
+    // Lightning
+    document.getElementById('lightningBtn').addEventListener('click', e => {
+      this.lightning.enabled = !this.lightning.enabled;
+      e.target.classList.toggle('active', this.lightning.enabled);
+    });
+
+    // Screenshot
+    document.getElementById('screenshotBtn').addEventListener('click', () => {
+      this._screenshot();
+    });
+
+    // Reset
+    document.getElementById('resetBtn').addEventListener('click', () => {
+      this.particles.particles = [];
+      this.particles.spawn(this.particles.maxCount);
+      this._showGesture('↺ SIMULATION RESET');
+    });
+
+    // Fullscreen
+    document.getElementById('fullscreenBtn').addEventListener('click', () => {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      } else {
+        document.exitFullscreen();
+      }
+    });
+
+    // Mobile panel toggle
+    document.getElementById('panelToggle').addEventListener('click', () => {
+      const panel = document.getElementById('uiPanel');
+      panel.classList.toggle('hidden');
+    });
+
+    // Hand gesture callbacks
+    this.hand._onGestureChange = label => {
+      this._showGesture(label);
+    };
+
+    this.hand._onChargeRelease = chargeLevel => {
+      // Release charged vortex = huge burst
+      const W = this.canvas.width, H = this.canvas.height;
+      const x = this.hand.state.x * W;
+      const y = this.hand.state.y * H;
+      const count = Math.floor(chargeLevel * 300 + 50);
+      this.particles.burst(x, y, count, 1 + chargeLevel * 3);
+      this._flash('rgba(180,0,255,0.4)');
+      this._showGesture('⚡ VORTEX RELEASED!');
+    };
+
+    // Touch: two-finger hold for fallback gesture
+    let touchCount = 0;
+    document.addEventListener('touchstart', e => {
+      touchCount = e.touches.length;
+      if (!this._cameraOn && touchCount === 2) {
+        this.hand.state.gesture = 'pinch';
+      }
+    }, { passive: true });
+
+    document.addEventListener('touchend', e => {
+      touchCount = e.touches.length;
+      if (!this._cameraOn && touchCount < 2) {
+        this.hand.state.gesture = 'point';
+      }
+    }, { passive: true });
+  }
+
+  async _toggleCamera() {
+    if (this._cameraOn) {
+      this.hand.stopCamera();
+      this._cameraOn = false;
+      this.cameraBtn.textContent = '⟲ Enable Camera';
+      this.cameraBtn.classList.remove('active');
+      // Switch to mouse fallback
+      this.hand._setupFallback();
+    } else {
+      this.cameraBtn.textContent = '⏳ Starting…';
+      this.cameraBtn.disabled = true;
+      const ok = await this.hand.enableCamera();
+      this.cameraBtn.disabled = false;
+      if (ok) {
+        this._cameraOn = true;
+        this.cameraBtn.textContent = '⏹ Disable Camera';
+        this.cameraBtn.classList.add('active');
+        this._showGesture('📷 CAMERA ACTIVE — SHOW YOUR HAND');
+      } else {
+        this.cameraBtn.textContent = '⟲ Enable Camera';
+        this._showGesture('⚠ Camera unavailable — using mouse/touch');
+      }
+    }
+  }
+
+  _triggerSupernova() {
+    if (this._supernova) return;
+    this._supernova = true;
+    const W = this.canvas.width, H = this.canvas.height;
+    // Massive burst from center
+    this.particles.burst(W * 0.5, H * 0.5, 800, 4);
+    this._flash('rgba(255,200,100,0.6)');
+    this._showGesture('💥 SUPERNOVA!');
+    setTimeout(() => { this._supernova = false; }, 3000);
+  }
+
+  _flash(color) {
+    this.flashEl.style.background = color;
+    this.flashEl.style.animation = 'none';
+    this.flashEl.style.opacity = 1;
+    setTimeout(() => {
+      this.flashEl.style.transition = 'opacity 0.5s';
+      this.flashEl.style.opacity = 0;
+    }, 60);
+    setTimeout(() => {
+      this.flashEl.style.transition = '';
+      this.flashEl.style.opacity = 0;
+    }, 600);
+  }
+
+  _showGesture(msg) {
+    if (!msg) return;
+    this.gestureEl.textContent = msg;
+    this.gestureEl.classList.add('visible');
+    clearTimeout(this._gestureTimeout);
+    this._gestureTimeout = setTimeout(() => {
+      if (!this.hand.state.active) {
+        this.gestureEl.classList.remove('visible');
+      }
+    }, 2500);
+  }
+
+  _screenshot() {
+    // Composite both canvases
+    const tmpCanvas = document.createElement('canvas');
+    tmpCanvas.width  = this.canvas.width;
+    tmpCanvas.height = this.canvas.height;
+    const tmpCtx = tmpCanvas.getContext('2d');
+    tmpCtx.drawImage(this.canvas,  0, 0);
+    tmpCtx.drawImage(this.lCanvas, 0, 0);
+
+    // Watermark
+    tmpCtx.fillStyle = 'rgba(0,200,255,0.4)';
+    tmpCtx.font      = '12px Courier New';
+    tmpCtx.fillText('PARTICLE STORM', 14, tmpCanvas.height - 14);
+
+    tmpCanvas.toBlob(blob => {
+      const url = URL.createObjectURL(blob);
+      const a   = document.createElement('a');
+      a.href     = url;
+      a.download = `particle-storm-${Date.now()}.png`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }, 'image/png');
+
+    this._flash('rgba(255,255,255,0.35)');
+  }
+}
+
+/* ================================================================
+   BOOT
+   ================================================================ */
+window.addEventListener('DOMContentLoaded', () => {
+  const app = new App();
+  app.start().catch(err => console.error('App failed to start:', err));
+  window._app = app; // Dev access
+});
+</script>
+</body>
+</html>
